@@ -55,6 +55,7 @@ namespace ZeLux
         public const uint MOD_NOREPEAT = 0x4000;
 
         public const int ATTACH_PARENT_PROCESS = -1;
+        public const int APPMODEL_ERROR_NO_PACKAGE = 15700;
 
         public delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdcMonitor, ref RECT lprcMonitor, IntPtr dwData);
 
@@ -217,6 +218,9 @@ namespace ZeLux
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool AttachConsole(int dwProcessId);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        public static extern int GetCurrentPackageFullName(ref int packageFullNameLength, StringBuilder packageFullName);
     }
 
     internal sealed class SleepInhibitor : IDisposable
@@ -1712,6 +1716,34 @@ namespace ZeLux
         private const string RunSubKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string ValueName = "ZeLux";
 
+        public static bool IsPackagedApp()
+        {
+            try
+            {
+                int length = 0;
+                int result = NativeMethods.GetCurrentPackageFullName(ref length, null);
+                return result != NativeMethods.APPMODEL_ERROR_NO_PACKAGE;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static void OpenWindowsStartupSettings()
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("ms-settings:startupapps")
+                {
+                    UseShellExecute = true
+                });
+            }
+            catch
+            {
+            }
+        }
+
         public static string BuildRunCommand()
         {
             return "\"" + Application.ExecutablePath + "\" --minimized";
@@ -2187,7 +2219,14 @@ namespace ZeLux
             _muteMenuItem.Text = isEn ? "Mute Audio" : "音量をミュートする";
             _keepAliveMenuItem.Text = isEn ? "Mode: Keep Awake (Blackout)" : "モード：作業を止めない（暗転カバー）";
             _hardwareOffMenuItem.Text = isEn ? "Mode: Power Off Display" : "モード：画面を完全に消す（電源OFF）";
-            _startupMenuItem.Text = isEn ? "Start with Windows" : "Windows起動時に自動起動";
+            if (StartupManager.IsPackagedApp())
+            {
+                _startupMenuItem.Text = isEn ? "Open Startup Settings (Windows)" : "スタートアップ設定を開く（Windows設定）";
+            }
+            else
+            {
+                _startupMenuItem.Text = isEn ? "Start with Windows" : "Windows起動時に自動起動";
+            }
             _langMenuItem.Text = isEn ? "言語：日本語に切替" : "Language: English に切替";
             _exitMenuItem.Text = isEn ? "Exit" : "終了";
 
@@ -2237,6 +2276,13 @@ namespace ZeLux
 
         private void ToggleStartupRegistration()
         {
+            if (StartupManager.IsPackagedApp())
+            {
+                StartupManager.OpenWindowsStartupSettings();
+                UpdateTrayMenuLabels();
+                return;
+            }
+
             bool target = !StartupManager.IsEnabled();
             StartupManager.SetEnabled(target);
             UpdateTrayMenuLabels();
@@ -2521,7 +2567,7 @@ namespace ZeLux
             _toggleWindowMenuItem.Text = isShown
                 ? (isEn ? "Hide Window" : "ウィンドウを隠す")
                 : (isEn ? "Show Window" : "ウィンドウを表示");
-            _startupMenuItem.Checked = StartupManager.IsEnabled();
+            _startupMenuItem.Checked = !StartupManager.IsPackagedApp() && StartupManager.IsEnabled();
         }
 
         private void SwitchForm_Resize(object sender, EventArgs e)

@@ -2,6 +2,9 @@
 ZeLux.exe
 app.ico
 SHA256SUMS.txt
+*.msix
+msix/staging/
+msix/store-assets/
 
 # OS / Editor temporary files
 Thumbs.db
