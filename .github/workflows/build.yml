@@ -1,0 +1,60 @@
+name: Build and Verify ZeLux
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build ZeLux.exe with Windows built-in csc.exe
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\build.ps1
+
+      - name: Run headless-safe CLI self-checks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $checks = @('--check-settings', '--check-layout', '--check-sleep-inhibit')
+          foreach ($flag in $checks) {
+            $out = (& .\ZeLux.exe $flag | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0) {
+              throw "Check failed: $flag (exit=$LASTEXITCODE, out=$out)"
+            }
+            Write-Host "$flag => $out"
+          }
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash -Algorithm SHA256 -Path .\ZeLux.exe).Hash.ToLowerInvariant()
+          "$hash  ZeLux.exe" | Set-Content -Path .\SHA256SUMS.txt -Encoding ASCII
+          Get-Content .\SHA256SUMS.txt
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZeLux-windows
+          path: |
+            ZeLux.exe
+            SHA256SUMS.txt
+
+      - name: Attach assets to GitHub Release on version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ZeLux.exe
+            SHA256SUMS.txt
